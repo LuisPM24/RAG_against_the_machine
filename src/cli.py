@@ -1,12 +1,13 @@
-
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
+from tqdm import tqdm
 from indexing import Indexer
 from retrieval import TFIDFIndex
 from data_models import (MinimalSource,
                          MinimalSearchResults,
-                         StudentSearchResults)
+                         StudentSearchResults,
+                         RagDataset)
 
 
 class CLI:
@@ -39,19 +40,11 @@ class CLI:
         print(f"Chunks: {sum(len(doc) for doc in documents)}")
         print(f"Total time: {perf_counter() - start:.3f} s")
 
-    def search(self, query: str, k: int = 5,
-               index_path: str = "data/processed/tfidf_index.json",
-               output_path: str = "data/output/search_results/query.json"
-               ) -> None:
-        """Retrieve the top-k most relevant sources."""
-        if k < 0:
-            raise ValueError("k cannot be negative")
-
-        retriever = TFIDFIndex()
-        retriever.load(index_path)
-
-        chunks = retriever.search(query, k)
-
+    def _retrieve(self, retriever: TFIDFIndex,
+                  question_id: str, question: str, k: int
+                  ) -> MinimalSearchResults:
+        """Retrieve and format the relevant sources for a question."""
+        chunks = retriever.search(question, k)
         sources: list[MinimalSource] = []
 
         for chunk in chunks:
@@ -63,19 +56,77 @@ class CLI:
                 )
             )
 
-        result = MinimalSearchResults(
-            question_id=str(uuid4()),
-            question=query,
+        return MinimalSearchResults(
+            question_id=question_id,
+            question=question,
             retrieved_sources=sources
         )
 
-        output = StudentSearchResults(search_results=[result], k=k)
-
-        path = Path(output_path)
+    def _save_results(self, results: StudentSearchResults,
+                      path: Path) -> None:
+        """Save search results to a JSON file."""
         path.parent.mkdir(parents=True, exist_ok=True)
-
         with path.open("w", encoding="utf-8") as file:
-            file.write(output.model_dump_json(indent=4))
+            file.write(results.model_dump_json(indent=4))
+
+    def search(self, query: str, k: int = 5,
+               index_path: str = "data/processed/tfidf_index.json",
+               output_path: str = "data/output/search_results/query.json"
+               ) -> None:
+        """Retrieve the top-k most relevant sources."""
+        if k < 0:
+            raise ValueError("k cannot be negative")
+
+        retriever = TFIDFIndex()
+        retriever.load(index_path)
+
+        result = self._retrieve(retriever, str(uuid4()), query, k)
+        output = StudentSearchResults(search_results=[result], k=k)
+        path = Path(output_path)
+
+        self._save_results(output, path)
 
         print(output.model_dump_json(indent=4))
         print(f"\nResults saved to: {path}")
+
+    def search_dataset(self, dataset_path: str, k: int = 5,
+                       save_directory: str = "data/output/search_results",
+                       index_path: str = "data/processed/tfidf_index.json"
+                       ) -> None:
+        """Retrieve relevant sources for every question in a dataset."""
+        if k < 0:
+            raise ValueError("k cannot be negative")
+
+        start: float = perf_counter()
+        path = Path(dataset_path)
+
+        with path.open("r", encoding="utf-8") as file:
+            dataset = RagDataset.model_validate_json(file.read())
+
+        retriever = TFIDFIndex()
+        retriever.load(index_path)
+        results: list[MinimalSearchResults] = []
+
+        for question in tqdm(dataset.rag_questions,
+                             desc="Retrieving sources",
+                             unit="question"):
+            result = self._retrieve(retriever, question.question_id,
+                                    question.question, k)
+            results.append(result)
+
+        output = StudentSearchResults(search_results=results, k=k)
+        output_path = Path(save_directory) / path.name
+        self._save_results(output, output_path)
+        elapsed: float = perf_counter() - start
+
+        print("\nDataset retrieval completed successfully")
+        print(f"Questions: {len(results)}")
+        print(f"Requested sources per question: {k}")
+        print(f"Total time: {elapsed:.3f} s")
+
+        if results:
+            print(
+                f"Average time per question: "
+                f"{elapsed / len(results):.3f} s"
+            )
+        print(f"Results saved to: {output_path}")

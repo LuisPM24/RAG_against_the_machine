@@ -6,7 +6,7 @@ from cli import CLI
 def main() -> None:
     """Run the RAG command-line interface."""
     try:
-        fire.Fire(CLI)
+        fire.Fire(CLI())
     except Exception as error:
         print(f"Error: {error}", file=sys.stderr)
         sys.exit(1)
