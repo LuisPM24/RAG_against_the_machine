@@ -1,9 +1,10 @@
+
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 from tqdm import tqdm
 from indexing import Indexer
-from retrieval import TFIDFIndex
+from retrieval import BaseIndex, TFIDFIndex, BM25Index
 from data_models import (MinimalSource,
                          MinimalSearchResults,
                          StudentSearchResults,
@@ -13,12 +14,31 @@ from data_models import (MinimalSource,
 class CLI:
     """Provide the command-line interface for the RAG system."""
 
-    def index(self, max_chunk_size: int = 2000,
-              corpus_path: str = "data/raw",
-              index_path: str = "data/processed/tfidf_index.json"
-              ) -> None:
-        """Build and persist the TF-IDF index."""
+    def _create_retriever(self, method: str, k1: float = 1.5, b: float = 0.75
+                          ) -> BaseIndex:
+        """Create the selected retrieval index."""
+        method = method.lower().strip()
+        if method == "tfidf":
+            return TFIDFIndex()
+        elif method == "bm25":
+            return BM25Index(k1=k1, b=b)
+        raise ValueError(f"Unknown retrieval method: {method}")
+
+    def _get_index_path(self, method: str, index_path: str | None = None
+                        ) -> str:
+        """Return the path of the selected retrieval index."""
+        if index_path is not None:
+            return index_path
+        return f"data/processed/{method.lower().strip()}_index.json"
+
+    def index(self, max_chunk_size: int = 2000, corpus_path: str = "data/raw",
+              index_path: str | None = None, method: str = "tfidf",
+              k1: float = 1.5, b: float = 0.75) -> None:
+        """Build and persist the selected retrieval index."""
         start: float = perf_counter()
+        method = method.lower().strip()
+        retriever = self._create_retriever(method, k1, b)
+        index_path = self._get_index_path(method, index_path)
 
         indexer = Indexer(
             max_chunk_size=max_chunk_size,
@@ -30,7 +50,6 @@ class CLI:
         if not documents:
             raise ValueError("No valid documents were found")
 
-        retriever = TFIDFIndex()
         retriever.build(documents)
         retriever.save(index_path)
 
@@ -40,7 +59,7 @@ class CLI:
         print(f"Chunks: {sum(len(doc) for doc in documents)}")
         print(f"Total time: {perf_counter() - start:.3f} s")
 
-    def _retrieve(self, retriever: TFIDFIndex,
+    def _retrieve(self, retriever: BaseIndex,
                   question_id: str, question: str, k: int
                   ) -> MinimalSearchResults:
         """Retrieve and format the relevant sources for a question."""
@@ -69,15 +88,16 @@ class CLI:
         with path.open("w", encoding="utf-8") as file:
             file.write(results.model_dump_json(indent=4))
 
-    def search(self, query: str, k: int = 5,
-               index_path: str = "data/processed/tfidf_index.json",
-               output_path: str = "data/output/search_results/query.json"
+    def search(self, query: str, k: int = 5, index_path: str | None = None,
+               output_path: str = "data/output/search_results/query.json",
+               method: str = "tfidf"
                ) -> None:
         """Retrieve the top-k most relevant sources."""
         if k < 0:
             raise ValueError("k cannot be negative")
 
-        retriever = TFIDFIndex()
+        retriever = self._create_retriever(method)
+        index_path = self._get_index_path(method, index_path)
         retriever.load(index_path)
 
         result = self._retrieve(retriever, str(uuid4()), query, k)
@@ -85,13 +105,11 @@ class CLI:
         path = Path(output_path)
 
         self._save_results(output, path)
-
         print(output.model_dump_json(indent=4))
-        print(f"\nResults saved to: {path}")
 
     def search_dataset(self, dataset_path: str, k: int = 5,
                        save_directory: str = "data/output/search_results",
-                       index_path: str = "data/processed/tfidf_index.json"
+                       index_path: str | None = None, method: str = "tfidf"
                        ) -> None:
         """Retrieve relevant sources for every question in a dataset."""
         if k < 0:
@@ -103,7 +121,8 @@ class CLI:
         with path.open("r", encoding="utf-8") as file:
             dataset = RagDataset.model_validate_json(file.read())
 
-        retriever = TFIDFIndex()
+        retriever = self._create_retriever(method)
+        index_path = self._get_index_path(method, index_path)
         retriever.load(index_path)
         results: list[MinimalSearchResults] = []
 
