@@ -1,14 +1,12 @@
-
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 from tqdm import tqdm
 from indexing import Indexer
 from retrieval import BaseIndex, TFIDFIndex, BM25Index
-from data_models import (MinimalSource,
-                         MinimalSearchResults,
-                         StudentSearchResults,
-                         RagDataset)
+from evaluation import Evaluator
+from data_models import (MinimalSource, MinimalSearchResults,
+                         StudentSearchResults, RagDataset)
 
 
 class CLI:
@@ -59,9 +57,8 @@ class CLI:
         print(f"Chunks: {sum(len(doc) for doc in documents)}")
         print(f"Total time: {perf_counter() - start:.3f} s")
 
-    def _retrieve(self, retriever: BaseIndex,
-                  question_id: str, question: str, k: int
-                  ) -> MinimalSearchResults:
+    def _retrieve(self, retriever: BaseIndex, question_id: str, question: str,
+                  k: int) -> MinimalSearchResults:
         """Retrieve and format the relevant sources for a question."""
         chunks = retriever.search(question, k)
         sources: list[MinimalSource] = []
@@ -90,8 +87,7 @@ class CLI:
 
     def search(self, query: str, k: int = 5, index_path: str | None = None,
                output_path: str = "data/output/search_results/query.json",
-               method: str = "tfidf"
-               ) -> None:
+               method: str = "tfidf") -> None:
         """Retrieve the top-k most relevant sources."""
         if k < 0:
             raise ValueError("k cannot be negative")
@@ -126,8 +122,7 @@ class CLI:
         retriever.load(index_path)
         results: list[MinimalSearchResults] = []
 
-        for question in tqdm(dataset.rag_questions,
-                             desc="Retrieving sources",
+        for question in tqdm(dataset.rag_questions, desc="Retrieving sources",
                              unit="question"):
             result = self._retrieve(retriever, question.question_id,
                                     question.question, k)
@@ -149,3 +144,28 @@ class CLI:
                 f"{elapsed / len(results):.3f} s"
             )
         print(f"Results saved to: {output_path}")
+
+    def evaluate(self, student_search_results_path: str, dataset_path: str
+                 ) -> None:
+        """Evaluate retrieval results against a reference dataset."""
+        results_path: Path = Path(student_search_results_path)
+        reference_path: Path = Path(dataset_path)
+
+        with results_path.open("r", encoding="utf-8") as file:
+            results = StudentSearchResults.model_validate_json(file.read())
+
+        with reference_path.open("r", encoding="utf-8") as file:
+            dataset = RagDataset.model_validate_json(file.read())
+
+        evaluator = Evaluator()
+        k_values: list[int] = [1, 3, 5, 10]
+
+        print("\nEvaluation Results")
+        print("=" * 40)
+
+        for k in k_values:
+            if k > results.k:
+                continue
+
+            recall: float = evaluator.evaluate(results, dataset, k)
+            print(f"Recall@{k}: {recall:.3f}")
