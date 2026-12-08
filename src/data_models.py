@@ -10,6 +10,11 @@ class MinimalSource(BaseModel):
     last_character_index: int
 
 
+class ContextSource(MinimalSource):
+    """Represent a retrieved source with its original content."""
+    content: str
+
+
 class UnansweredQuestion(BaseModel):
     """Represents an unanswered question."""
     question_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
