@@ -9,8 +9,6 @@ MYPY_FLAGS = --warn-return-any --warn-unused-ignores \
 
 install:
 	@echo "$(YELLOW)\nRunning 'make install' command$(RESET)\n"
-# @mkdir -p data/raw
-# @unzip -o data/archives/vllm-0.10.1.zip -d data/raw
 	@uv sync
 	@echo "$(GREEN)\n'make install' command completed$(RESET)\n"
 	@$(MAKE) --no-print-directory help
@@ -44,16 +42,11 @@ clean:
 	@rm -rf build dist
 	@echo "$(GREEN)\n'make clean' command completed$(RESET)"
 
-test:
-	@echo "$(YELLOW)\nRunning 'make test' command$(RESET)\n"
-	@uv run python -m pytest -s -p no:terminal
-	@echo "$(GREEN)\n'make test' command completed$(RESET)"
-
 lint:
 	@echo "$(YELLOW)\nRunning 'make lint' command$(RESET)\n"
 	@uv run flake8 .
 	@uv run mypy . $(MYPY_FLAGS)
 	@echo "$(GREEN)\n'make lint' command completed$(RESET)"
 
-.PHONY: install run help debug test clean lint
+.PHONY: install run help debug clean lint
 .DEFAULT_GOAL := install
