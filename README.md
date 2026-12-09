@@ -6,7 +6,7 @@ RAG, which stands for **Retrieval-Augmented Generation**, or in Spanish **Genera
 
 This project implements a local RAG system capable of answering technical questions about the **vLLM 0.10.1** source code and documentation. It implements two main stages: **Indexing** and **Retrieval and Generation**, as well as an independent evaluation mechanism.
 
-```Mermaid
+```mermaid
 flowchart LR
     subgraph IDX["Indexing"]
         direction LR
@@ -69,7 +69,7 @@ RAG may not be the best solution when a task only requires a specific output for
 
 The `Indexer` class recursively discovers supported files under `data/raw` (which contains the `vllm-0.10.1` corpus) and generates a `list[list[Chunk]]`, where each inner list represents the chunks of a valid file.
 
-```Mermaid
+```mermaid
 flowchart TD
     A["Route"] --> B["File<br/>(.py || .md || .txt)"]
     B --> C["Python Chunker"]
@@ -124,7 +124,7 @@ The **Python Chunking Strategy** uses an **AST-based approach** to identify stru
 
 Unreadable files and files that cannot be parsed are skipped. The AST is used to locate boundaries, not to regenerate source code.
 
-```Mermaid
+```mermaid
 flowchart LR
     A["Read Python File"] --> B["Parse AST"]
     B --> C["Detect Boundaries"]
@@ -144,7 +144,7 @@ The **Text Chunking Strategy** uses a **hierarchical Markdown-based approach** t
 5. **Fallback splitting:** Divides oversized paragraphs by lines and, if necessary, by characters.
 6. **Content preservation:** Retains whitespace, line breaks and code block content. Oversized blocks may still be split to satisfy the hard size limit.
 
-```Mermaid
+```mermaid
 flowchart LR
     A["Read Text and<br/>Markdown Files"]
     B["Detect Headings"]
@@ -177,14 +177,14 @@ This makes exact technical identifiers searchable while also allowing natural-la
 In this implementation, term frequency is calculated for each chunk, while document frequency is calculated across original files. The smoothed inverse document frequency is:
 
 ```math
-\operatorname{IDF}(t)=\log\left(\frac{N+1}{\operatorname{DF}(t)+1}\right)+1
+\mathrm{IDF}(t)=\log\left(\frac{N+1}{\mathrm{DF}(t)+1}\right)+1
 ```
 
 Here, `N` is the number of indexed files and `DF(t)` is the number of files containing the term. The weight of a term in a chunk is its raw frequency multiplied by its IDF.
 
 Chunk vectors and query vectors are L2-normalized. Their dot product therefore corresponds to cosine similarity. The implementation scores every chunk, discards non-positive scores and returns the highest-ranked results.
 
-```Mermaid
+```mermaid
 flowchart LR
     A["Start: Chunked Documents"]
     B["Iterate through each document"]
@@ -211,18 +211,18 @@ flowchart LR
 **Best Matching 25 (BM25)** is a lexical ranking algorithm that improves on raw term-frequency weighting through frequency saturation and document-length normalization. In this implementation, each chunk is treated as a document for scoring and document-frequency calculations.
 
 ```math
-\operatorname{IDF}(t)=\log\left(1+\frac{N-\operatorname{DF}(t)+0.5}{\operatorname{DF}(t)+0.5}\right)
+\mathrm{IDF}(t)=\log\left(1+\frac{N-\mathrm{DF}(t)+0.5}{\mathrm{DF}(t)+0.5}\right)
 ```
 
 ```math
-\operatorname{BM25}(q,c)=\sum_{t\in q}\operatorname{IDF}(t)\frac{f(t,c)(k_1+1)}{f(t,c)+k_1\left(1-b+b\frac{|c|}{\operatorname{avgdl}}\right)}
+\mathrm{BM25}(q,c)=\sum_{t\in q}\mathrm{IDF}(t)\frac{f(t,c)(k_1+1)}{f(t,c)+k_1\left(1-b+b\frac{|c|}{\mathrm{avgdl}}\right)}
 ```
 
 `N` is the number of chunks, `DF(t)` is the number of chunks containing the term, `f(t,c)` is its frequency in the chunk, `|c|` is the chunk's token count and `avgdl` is the average chunk token count. The default parameters are `k1 = 1.5` and `b = 0.75`. The former controls term-frequency saturation and the latter controls length normalization.
 
 The BM25 implementation uses an **inverted index**, mapping each term to the chunk identifiers and frequencies where it occurs. As a result, only matching chunks need to be scored. The `heapq.nlargest()` function selects the top-k results, using chunk identifiers to break ties consistently.
 
-```Mermaid
+```mermaid
 flowchart LR
     A["Start: Chunked Documents"]
     B["Flatten all Chunks"]
