@@ -6,47 +6,10 @@ RAG, which stands for **Retrieval-Augmented Generation**, or in Spanish **Genera
 
 This project implements a local RAG system capable of answering technical questions about the **vLLM 0.10.1** source code and documentation. It implements two main stages: **Indexing** and **Retrieval and Generation**, as well as an independent evaluation mechanism.
 
-```mermaid
-flowchart LR
-    subgraph IDX["Indexing"]
-        direction LR
-        A["Corpus<br/>(data/raw/vllm-0.10.1)"]
-        B["Chunking<br/>(code | markdown)"]
-        A --> B
-    end
-
-    C["Index<br/>BM25 / TF-IDF<br/>(data/processed)"]
-
-    subgraph RAG["Retrieval and Generation"]
-        direction LR
-        D["Retrieve<br/>top-k sources"]
-        E["Augment<br/>(build context)"]
-        F["Generate<br/>(Qwen3-0.6B)"]
-        G["Answer (JSON)"]
-
-        D --> E --> F --> G
-    end
-
-    H["Evaluate<br/>recall@k (IoU > 0.05)"]
-
-    B --> C --> D
-    D -. scoring .-> H
-
-    classDef indexing fill:#E8EBF5,stroke:#555B66,color:#222
-    classDef index fill:#DCEAD5,stroke:#555B66,color:#222
-    classDef retrieval fill:#FAEAD2,stroke:#555B66,color:#222
-    classDef generation fill:#F5DADA,stroke:#555B66,color:#222
-    classDef evaluation fill:#E7E1F2,stroke:#555B66,color:#222
-
-    class A,B indexing
-    class C index
-    class D,E retrieval
-    class F,G generation
-    class H evaluation
-
-    style IDX fill:transparent,stroke:#999,stroke-dasharray:5 5
-    style RAG fill:transparent,stroke:#999,stroke-dasharray:5 5
-```
+<div align="center">
+    <strong>Rag Diagram</strong>
+    <img src="./assets/rag_diagram.png" alt="RAG Diagram"/>
+</div>
 
 ### Types of memory
 
@@ -69,14 +32,10 @@ RAG may not be the best solution when a task only requires a specific output for
 
 The `Indexer` class recursively discovers supported files under `data/raw` (which contains the `vllm-0.10.1` corpus) and generates a `list[list[Chunk]]`, where each inner list represents the chunks of a valid file.
 
-```mermaid
-flowchart TD
-    A["Route"] --> B["File<br/>(.py || .md || .txt)"]
-    B --> C["Python Chunker"]
-    B --> D["Text Chunker"]
-    C --> F["File Chunk List"]
-    D --> F["File Chunk List"]
-```
+<div align="center">
+    <strong>Indexer Diagram</strong>
+    <img src="./assets/indexer_diagram.png" alt="Indexer Diagram"/>
+</div>
 
 ### Chunking Strategy
 
@@ -124,14 +83,10 @@ The **Python Chunking Strategy** uses an **AST-based approach** to identify stru
 
 Unreadable files and files that cannot be parsed are skipped. The AST is used to locate boundaries, not to regenerate source code.
 
-```mermaid
-flowchart LR
-    A["Read Python File"] --> B["Parse AST"]
-    B --> C["Detect Boundaries"]
-    C --> D["Split Large Classes"]
-    D --> E["Group Within<br/>max_chunk_size"]
-    E --> F["Return chunks"]
-```
+<div align="center">
+    <strong>Python Diagram</strong>
+    <img src="./assets/python_strategy.png" alt="Python Diagram"/>
+</div>
 
 #### Text strategy
 
@@ -144,17 +99,10 @@ The **Text Chunking Strategy** uses a **hierarchical Markdown-based approach** t
 5. **Fallback splitting:** Divides oversized paragraphs by lines and, if necessary, by characters.
 6. **Content preservation:** Retains whitespace, line breaks and code block content. Oversized blocks may still be split to satisfy the hard size limit.
 
-```mermaid
-flowchart LR
-    A["Read Text and<br/>Markdown Files"]
-    B["Detect Headings"]
-    C["Split into Sections"]
-    D["Split Large Sections"]
-    E["Group Within<br/>max_chunk_size"]
-    F["Return chunks"]
-
-    A --> B --> C --> D --> E --> F
-```
+<div align="center">
+    <strong>Text Diagram</strong>
+    <img src="./assets/text_strategy.png" alt="Text Diagram"/>
+</div>
 
 #### Tokenizer
 
@@ -176,73 +124,36 @@ This makes exact technical identifiers searchable while also allowing natural-la
 
 In this implementation, term frequency is calculated for each chunk, while document frequency is calculated across original files. The smoothed inverse document frequency is:
 
-```math
-\mathrm{IDF}(t)=\log\left(\frac{N+1}{\mathrm{DF}(t)+1}\right)+1
-```
+<div align="center">
+    <img src="./assets/tf-idf_form.png" alt="tf-idf form"/>
+</div>
+
 
 Here, `N` is the number of indexed files and `DF(t)` is the number of files containing the term. The weight of a term in a chunk is its raw frequency multiplied by its IDF.
 
 Chunk vectors and query vectors are L2-normalized. Their dot product therefore corresponds to cosine similarity. The implementation scores every chunk, discards non-positive scores and returns the highest-ranked results.
 
-```mermaid
-flowchart LR
-    A["Start: Chunked Documents"]
-    B["Iterate through each document"]
-    C["Iterate through each Chunk"]
-    D["Tokenize chunk content"]
-    E["Compute Term Frequencies (TF)"]
-    F["Store Chunk Term Frequencies"]
-    G["Update Document Frequency (DF)"]
-    H{"More Chunks or Documents?"}
-    I["Yes"]
-    J["No"]
-    K["Compute IDF for each Term"]
-    L["Build TF-IDF vector for each chunk"]
-    M["Normalize each vector and store vectors"]
-
-    A --> B --> C --> D --> E
-    E --> F --> G --> H
-    H --> I --> B
-    H --> J --> K --> L --> M
-```
+<div align="center">
+    <strong>TF-IDF Diagram</strong>
+    <img src="./assets/tf-idf.png" alt="TF-IDF Diagram"/>
+</div>
 
 ##### BM25
 
 **Best Matching 25 (BM25)** is a lexical ranking algorithm that improves on raw term-frequency weighting through frequency saturation and document-length normalization. In this implementation, each chunk is treated as a document for scoring and document-frequency calculations.
 
-```math
-\mathrm{IDF}(t)=\log\left(1+\frac{N-\mathrm{DF}(t)+0.5}{\mathrm{DF}(t)+0.5}\right)
-```
-
-```math
-\mathrm{BM25}(q,c)=\sum_{t\in q}\mathrm{IDF}(t)\frac{f(t,c)(k_1+1)}{f(t,c)+k_1\left(1-b+b\frac{|c|}{\mathrm{avgdl}}\right)}
-```
+<div align="center">
+    <img src="./assets/bm25_form.png" alt="BM25 Diagram"/>
+</div>
 
 `N` is the number of chunks, `DF(t)` is the number of chunks containing the term, `f(t,c)` is its frequency in the chunk, `|c|` is the chunk's token count and `avgdl` is the average chunk token count. The default parameters are `k1 = 1.5` and `b = 0.75`. The former controls term-frequency saturation and the latter controls length normalization.
 
 The BM25 implementation uses an **inverted index**, mapping each term to the chunk identifiers and frequencies where it occurs. As a result, only matching chunks need to be scored. The `heapq.nlargest()` function selects the top-k results, using chunk identifiers to break ties consistently.
 
-```mermaid
-flowchart LR
-    A["Start: Chunked Documents"]
-    B["Flatten all Chunks"]
-    C["Iterate through each Chunk"]
-    D["Tokenize chunk content"]
-    E["Compute Term Frequencies (TF)"]
-    F["Store Chunk Length"]
-    G["Update Inverted Index"]
-    H{"More Chunks?"}
-    I["Yes"]
-    J["No"]
-    K["Compute Average Chunk Length (avgdl)"]
-    L["Compute IDF for each Term"]
-    M["Store BM25 Index"]
-
-    A --> B --> C --> D --> E
-    E --> F --> G --> H
-    H --> I --> C
-    H --> J --> K --> L --> M
-```
+<div align="center">
+    <strong>BM25 Diagram</strong>
+    <img src="./assets/bm25.png" alt="BM25 Diagram"/>
+</div>
 
 ## Retrieval Method
 
@@ -290,29 +201,9 @@ Only newly generated tokens are decoded into the final answer. If no valid conte
 
 ## System Architecture
 
-```mermaid
-flowchart LR
-    A[Raw Python and text files] --> B[Indexer]
-    B --> C[PythonChunker]
-    B --> D[TextChunker]
-    C --> E[Chunks]
-    D --> E
-    E --> F[Lexical tokenizer]
-    F --> G[TF-IDF or BM25 index]
-    G --> H[(Persistent JSON index)]
-    Q[Question or dataset] --> I[Retrieval]
-    H --> I
-    I --> J[Ranked source locations]
-    J --> K[ContextBuilder]
-    A --> K
-    K --> L[Prompt and token budget]
-    L --> M[Qwen3-0.6B]
-    M --> N[Answer JSON]
-    J --> N
-    J --> O[Evaluator]
-    P[Reference dataset] --> O
-    O --> R[Recall at k]
-```
+<div align="center">
+    <img src="./assets/system_architecture.png" alt="System Architecture"/>
+</div>
 
 ### Project structure
 
