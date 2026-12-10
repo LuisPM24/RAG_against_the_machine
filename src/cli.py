@@ -31,8 +31,8 @@ class CLI:
         return f"data/processed/{method.lower().strip()}_index.json"
 
     def index(self, max_chunk_size: int = 2000, corpus_path: str = "data/raw",
-              index_path: str | None = None, method: str = "tfidf",
-              k1: float = 1.5, b: float = 0.75) -> None:
+              index_path: str | None = None, method: str = "bm25",
+              k1: float = 1.5, b: float = 1) -> None:
         """Build and persist the selected retrieval index."""
         start: float = perf_counter()
         method = method.lower().strip()
@@ -91,7 +91,7 @@ class CLI:
 
     def search(self, query: str, k: int = 5, index_path: str | None = None,
                output_path: str = "data/output/search_results/query.json",
-               method: str = "tfidf") -> None:
+               method: str = "bm25") -> None:
         """Retrieve the top-k most relevant sources."""
         if k < 0:
             raise ValueError("k cannot be negative")
@@ -109,7 +109,7 @@ class CLI:
 
     def search_dataset(self, dataset_path: str, k: int = 5,
                        save_directory: str = "data/output/search_results",
-                       index_path: str | None = None, method: str = "tfidf"
+                       index_path: str | None = None, method: str = "bm25"
                        ) -> None:
         """Retrieve relevant sources for every question in a dataset."""
         if k < 0:
@@ -175,7 +175,7 @@ class CLI:
             print(f"Recall@{k}: {recall:.3f}")
 
     def answer(self, query: str, k: int = 5, index_path: str | None = None,
-               method: str = "tfidf",
+               method: str = "bm25",
                output_path: str = (
                    "data/output/search_results_and_answer/query.json"
                ),

@@ -65,7 +65,7 @@ class BM25IndexData(BaseModel):
 class BM25Index(BaseIndex):
     """Implement lexical retrieval using BM25."""
     def __init__(self, k1: float = 1.5,
-                 b: float = 0.75) -> None:
+                 b: float = 1) -> None:
         """Initialize the BM25 index."""
 
         if k1 <= 0 or not math.isfinite(k1):
